@@ -24,7 +24,7 @@
  const key='qazaq-history-8-sample-v1-'+u.id;
  if(u.progress&&!localStorage.getItem('history-dirty-'+u.id))localStorage.setItem(key,JSON.stringify(u.progress));
  card('<h2>Тапсырмалар жүктелуде…</h2>');
- await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='./app.js?v=supabase1';s.onload=resolve;s.onerror=()=>reject(Error('Тапсырмалар жүктелмеді. Бетті жаңартыңыз.'));document.body.append(s);});
+ await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='./app.js?v=tasks63';s.onload=resolve;s.onerror=()=>reject(Error('Тапсырмалар жүктелмеді. Бетті жаңартыңыз.'));document.body.append(s);});
  started=true;host.style.display='none';document.querySelector('.shell').style.display='';
  document.getElementById('profileName').textContent=u.fullName;
  const b=document.createElement('button');b.className='btn';b.textContent='Жеке кабинет';b.onclick=portal;document.querySelector('.topbar').append(b);
@@ -43,4 +43,5 @@
  }catch(e){error(e);}}
  if(token){try{await boot((await api({action:'me'})).user);}catch(e){sessionStorage.removeItem('history-supabase-token');token='';await loginView();}}else await loginView();
 })().catch(()=>{document.body.insertAdjacentHTML('beforeend','<p role="alert">Байланыс орнатылмады. Бетті жаңартыңыз.</p>');});
+
 
