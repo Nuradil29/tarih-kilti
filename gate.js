@@ -1,34 +1,46 @@
 'use strict';
 (async()=>{
- const host=document.createElement('div');host.id='accountPortal';host.style.cssText='position:fixed;inset:0;z-index:99999;background:#eef5fb;overflow:auto';document.body.append(host);
- const message=document.createElement('p');message.style.cssText='padding:30px;font:18px Arial';message.textContent='Аккаунттар серверіне қосылуда…';host.append(message);
- const retry=document.createElement('button');retry.textContent='Қайта тексеру';retry.onclick=()=>location.reload();
- const sync=document.createElement('div');sync.setAttribute('role','status');sync.style.cssText='position:fixed;bottom:10px;left:10px;right:10px;z-index:99998;background:#fff3d8;padding:12px;border:1px solid #b57b24;display:none';document.body.append(sync);
- const security=document.createElement('button');security.className='btn';security.style.cssText='position:fixed;top:12px;left:12px;z-index:99998;background:#fff3d8;border:2px solid #b57b24;display:none;max-width:90vw';security.onclick=()=>showPortal();document.body.append(security);
- function notifySecurity(n){security.textContent='Қауіпсіздік: '+n+' жаңа хабарлама · Ашу';security.style.display=n>0?'block':'none';}
- let config,backend,frame,token=sessionStorage.getItem('history-token')||'',started=false,loading=false,user,pending=null,timer;
- try{
- config=await fetch('./config.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Сервер баптауы оқылмады.');return r.json()});
- if(!config.accountServer)throw Error('Аккаунттар серверінің жариялануы күтілуде. Жариялау расталғаннан кейін осы жерден тіркеле аласыз.');
- backend=new URL(config.accountServer);if(backend.protocol!=='https:')throw Error('Сервер мекенжайы қате.');
- }catch(e){message.textContent=e.message;host.append(retry);return;}
- async function api(data){const r=await fetch(backend.origin+'/_api/accounts',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({json:data})});const body=await r.json();const result=body.json;if(!r.ok)throw Error(result?.error||'Сервермен байланыс үзілді');return result;}
- function showPortal(){host.style.display='block';if(frame)frame.remove();frame=document.createElement('iframe');frame.title='Тіркелу және аккаунттар';frame.src=backend.origin;frame.style.cssText='border:0;width:100%;height:100%;min-height:100vh';host.replaceChildren(frame);}
- async function flush(){if(!pending)return;const snapshot=pending;try{await api({action:'progress',progress:snapshot});if(pending===snapshot){pending=null;localStorage.removeItem('history-dirty-'+user.id);}sync.style.display='none';}catch(e){sync.textContent='Нәтиже осы браузерде сақталды, серверге жіберілмеді: '+e.message+' ';const b=document.createElement('button');b.textContent='Қайта жіберу';b.onclick=flush;sync.append(b);sync.style.display='block';}}
- window.queueProgress=s=>{pending=JSON.parse(JSON.stringify(s));try{localStorage.setItem('history-dirty-'+user.id,'1')}catch{}clearTimeout(timer);timer=setTimeout(flush,1000)};
- async function boot(u){if(started||loading){if(user.id!==u.id){location.reload();return;}if(started)host.style.display='none';return;}
- user=u;window.historyUser=u;if(!frame)showPortal();
+ const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:99999;background:#eef5fb;overflow:auto;padding:24px';document.body.append(host);
+ const style=document.createElement('style');style.textContent='.account-card{max-width:900px;margin:5vh auto;background:white;padding:28px;border:1px solid #d6e2ed;border-radius:18px}.account-card input{display:block;width:100%;padding:11px;margin:6px 0 16px;border:1px solid #abc;border-radius:8px}.account-card label{display:block}.account-card table button{margin:3px}.account-card button{margin:4px}';document.head.append(style);
+ let token=sessionStorage.getItem('history-supabase-token')||'',user,version=0,started=false,pending=null,saving=false,timer,device=localStorage.getItem('history-device');
+ if(!device){device=crypto.randomUUID();localStorage.setItem('history-device',device);}
+ const config=await fetch('./config.json',{cache:'no-store'}).then(r=>r.json());
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ async function api(data){const r=await fetch(config.apiUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,token,device,deviceLabel:navigator.userAgent.slice(0,160)})});const d=await r.json();if(!r.ok||d.error){const e=Error(d.error||'Сервермен байланыс үзілді.');e.status=r.status;throw e;}return d;}
+ const status=document.createElement('div');status.setAttribute('role','status');status.style.cssText='position:fixed;bottom:10px;left:10px;right:10px;z-index:100000;background:#fff3d8;padding:12px;display:none';document.body.append(status);
+ function notice(message){status.textContent=message;status.style.display='block';}
+ function card(html){host.innerHTML='<section class="account-card">'+html+'</section>';host.style.display='block';}
+ function error(e){const n=host.querySelector('[role=alert]');if(n)n.textContent=e.message;else notice(e.message);}
+ async function loginView(){
+ let slots=0;try{slots=(await api({action:'status'})).adminSlots;}catch(e){card('<h1>Тарих кілті</h1><p role="alert">'+esc(e.message)+'</p><button class="btn" id="retry">Қайта тексеру</button>');host.querySelector('#retry').onclick=loginView;return;}
+ card('<h1>Тарих кілті</h1><p>8-сынып · Қазақстан тарихы</p><h2>Жеке кабинетке кіру</h2><p>Мұғалім мен оқушы аккаунтын жауапты маман ашады.</p><form id="signin"><label>Логин<input name="login" autocomplete="username" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,39}"></label><label>Құпиясөз<input name="password" type="password" autocomplete="current-password" minlength="8" required></label><button class="btn primary">Кіру</button></form>'+(slots?'<details><summary>Алғашқы әкімшіні тіркеу · '+slots+' орын</summary><p>Бұл бөлім тек алғашқы екі әкімшіге арналған.</p><form id="register"><label>Аты-жөні<input name="fullName" minlength="2" maxlength="100" required></label><label>Логин<input name="login" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,39}"></label><label>Құпиясөз<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="btn">Әкімші болып тіркелу</button></form></details>':'')+'<p role="alert" style="color:#a43132"></p>');
+ for(const form of host.querySelectorAll('form'))form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{const d=await api({action:form.id==='register'?'register':'login',...Object.fromEntries(new FormData(form))});token=d.token;sessionStorage.setItem('history-supabase-token',token);await boot(d.user);}catch(e){error(e);}finally{b.disabled=false;}};
+ }
+ async function flush(){if(!pending||saving)return;saving=true;const snapshot=pending;try{const d=await api({action:'progress',progress:snapshot,version});version=d.version;localStorage.removeItem('history-dirty-'+user.id);if(pending===snapshot)pending=null;status.style.display='none';}catch(e){notice('Нәтиже браузерде сақталды. Серверге жіберілмеді: '+e.message);const b=document.createElement('button');b.textContent='Қайта жіберу';b.onclick=flush;status.append(b);}finally{saving=false;if(pending&&pending!==snapshot)flush();}}
+ window.queueProgress=s=>{pending=JSON.parse(JSON.stringify(s));localStorage.setItem('history-dirty-'+user.id,'1');clearTimeout(timer);timer=setTimeout(flush,700);};
+ window.addEventListener('online',flush);
+ async function boot(u){user=u;version=u.progressVersion||0;window.historyUser=u;
+ if(started){host.style.display='none';return;}
  const key='qazaq-history-8-sample-v1-'+u.id;
- try{if(u.progress&&!localStorage.getItem('history-dirty-'+u.id))localStorage.setItem(key,JSON.stringify(u.progress));}catch{}
- loading=true;message.setAttribute('role','status');message.textContent='Тапсырмалар жүктелуде…';message.style.cssText='position:absolute;inset:0;margin:0;padding:32px;background:#eef5fb;display:grid;place-content:center;gap:16px;font:20px Arial';host.append(message);const slowTimer=setTimeout(()=>{message.textContent='Желі баяу. Тапсырмалар жүктеліп жатыр…';message.append(retry)},20000);
- const script=document.createElement('script');script.src='./app.js?v=fast2';script.onload=()=>{clearTimeout(slowTimer);loading=false;message.remove();started=true;host.style.display='none';if(user.role==='admin')api({action:'alerts'}).then(d=>notifySecurity(d.alerts.filter(a=>!a.readBy).length)).catch(()=>{});document.querySelector('.shell').style.display='';const b=document.createElement('button');b.className='btn';b.textContent='Аккаунт';b.onclick=showPortal;document.querySelector('.topbar').append(b);if(localStorage.getItem('history-dirty-'+u.id)){const s=localStorage.getItem(key);if(s){pending=JSON.parse(s);flush();}}};
- script.onerror=()=>{clearTimeout(slowTimer);loading=false;message.textContent='Тесттер жүктелмеді. Қайта тексеріңіз.';host.replaceChildren(message,retry);};document.body.append(script);}
- window.addEventListener('message',async e=>{if(e.origin!==backend.origin||e.source!==frame?.contentWindow)return;
- if(e.data?.type==='history-security'){if(user?.role==='admin')notifySecurity(Number(e.data.unread)||0);return;}
- if(e.data?.type==='history-logout'){sessionStorage.removeItem('history-token');location.reload();return;}
- if(e.data?.type!=='history-auth'||typeof e.data.token!=='string')return;
- token=e.data.token;sessionStorage.setItem('history-token',token);
- try{const me=await api({action:'me'});await boot(me.user);}catch(err){message.textContent=err.message;host.replaceChildren(message,retry);}
- });
- if(token){try{const me=await api({action:'me'});await boot(me.user);}catch{sessionStorage.removeItem('history-token');showPortal();}}else showPortal();
-})();
+ if(u.progress&&!localStorage.getItem('history-dirty-'+u.id))localStorage.setItem(key,JSON.stringify(u.progress));
+ card('<h2>Тапсырмалар жүктелуде…</h2>');
+ await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='./app.js?v=supabase1';s.onload=resolve;s.onerror=()=>reject(Error('Тапсырмалар жүктелмеді. Бетті жаңартыңыз.'));document.body.append(s);});
+ started=true;host.style.display='none';document.querySelector('.shell').style.display='';
+ document.getElementById('profileName').textContent=u.fullName;
+ const b=document.createElement('button');b.className='btn';b.textContent='Жеке кабинет';b.onclick=portal;document.querySelector('.topbar').append(b);
+ if(localStorage.getItem('history-dirty-'+u.id)){const saved=localStorage.getItem(key);if(saved){pending=JSON.parse(saved);flush();}}
+ setInterval(async()=>{try{const d=await api({action:'heartbeat'});if(d.unread)notice('Қауіпсіздік: '+d.unread+' жаңа хабарлама. Жеке кабинеттен қараңыз.');}catch(e){if(e.status===401)notice('Сеанс аяқталды. Қайта кіру үшін бетті жаңартыңыз.');}},30000);
+ }
+ async function portal(){try{
+ const d=user.role==='student'?{users:[]} : await api({action:'list'});
+ card('<h1>Жеке кабинет</h1><p>'+esc(user.fullName)+' · '+({admin:'Әкімші',teacher:'Мұғалім',student:'Оқушы'}[user.role])+'</p><button class="btn primary" id="back">Тестке оралу</button><button class="btn" id="logout">Шығу</button>'+(user.role!=='student'?'<h2>Аккаунттар</h2><p>'+(user.role==='admin'?'Әкімші мұғалім аккаунттарын ашады.':'Әр мұғалім 5 оқушыға дейін тіркей алады.')+'</p><form id="create"><label>Аты-жөні<input name="fullName" minlength="2" maxlength="100" required></label><label>Логин<input name="login" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,39}" required></label><label>Бастапқы құпиясөз<input type="password" name="password" minlength="8" required autocomplete="new-password"></label><button class="btn primary">Аккаунт ашу</button></form><div class="tablewrap"><table><thead><tr><th>Аты-жөні / логин</th><th>Рөл</th><th>Тапсыру</th><th>Басқару</th></tr></thead><tbody>'+d.users.map(x=>'<tr><td>'+esc(x.fullName)+'<br>'+esc(x.login)+'</td><td>'+esc({admin:'Әкімші',teacher:'Мұғалім',student:'Оқушы'}[x.role])+'</td><td>'+((x.progress?.attempts||[]).length)+'</td><td>'+(x.role!=='admin'?'<button class="btn" data-reset="'+esc(x.id)+'">Құпиясөзді жаңарту</button><button class="btn" data-active="'+esc(x.id)+'" data-value="'+(!x.active)+'">'+(x.active?'Бұғаттау':'Қосу')+'</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'')+(user.role==='admin'?'<h2>Қауіпсіздік хабарламалары</h2><div id="alerts"></div>':'')+'<p role="alert" style="color:#a43132"></p>');
+ host.querySelector('#back').onclick=()=>host.style.display='none';
+ host.querySelector('#logout').onclick=async()=>{try{await flush();if(pending){notice('Нәтиже әлі серверге жіберілмеді. Қайта жіберіп көріңіз.');return;}await api({action:'logout'});sessionStorage.removeItem('history-supabase-token');location.reload();}catch(e){error(e);}};
+ const create=host.querySelector('#create');if(create)create.onsubmit=async e=>{e.preventDefault();const b=create.querySelector('button');b.disabled=true;try{await api({action:'create',...Object.fromEntries(new FormData(create))});await portal();}catch(e){error(e);}finally{b.disabled=false;}};
+ for(const b of host.querySelectorAll('[data-reset]'))b.onclick=()=>{const area=document.createElement('form');area.innerHTML='<label>Жаңа құпиясөз<input type="password" minlength="8" required autocomplete="new-password"></label><button class="btn">Сақтау</button>';b.parentElement.append(area);area.onsubmit=async e=>{e.preventDefault();try{await api({action:'resetPassword',id:b.dataset.reset,password:area.querySelector('input').value});area.remove();notice('Құпиясөз жаңартылды.');}catch(e){error(e);}};b.disabled=true;};
+ for(const b of host.querySelectorAll('[data-active]'))b.onclick=async()=>{try{await api({action:'setActive',id:b.dataset.active,active:b.dataset.value==='true'});await portal();}catch(e){error(e);}};
+ if(user.role==='admin'){const a=await api({action:'alerts'});const area=host.querySelector('#alerts');for(const item of a.alerts){const row=document.createElement('p');row.textContent='Бір аккаунтқа бірнеше құрылғыдан қатар кіру · '+new Date(item.createdAt).toLocaleString('kk-KZ');if(!item.read){const b=document.createElement('button');b.className='btn';b.textContent='Оқылды';b.onclick=async()=>{try{await api({action:'ack',id:item.id});await portal();}catch(e){error(e);}};row.append(b);}area.append(row);}if(!a.alerts.length)area.textContent='Хабарлама жоқ.';}
+ }catch(e){error(e);}}
+ if(token){try{await boot((await api({action:'me'})).user);}catch(e){sessionStorage.removeItem('history-supabase-token');token='';await loginView();}}else await loginView();
+})().catch(()=>{document.body.insertAdjacentHTML('beforeend','<p role="alert">Байланыс орнатылмады. Бетті жаңартыңыз.</p>');});
+
